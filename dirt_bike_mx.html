@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dirt Bike MX</title>
+<style>
+  *{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#8fb5c9;font-family:Arial,sans-serif}
+  canvas{display:block} #hud{position:fixed;left:16px;top:14px;color:white;text-shadow:0 2px 5px #111;font-weight:800;pointer-events:none}
+  #speed{font-size:34px} #hint{font-size:12px;margin-top:5px;line-height:1.5}
+  #title{position:fixed;right:16px;top:14px;color:white;font-weight:900;text-shadow:0 2px 5px #111;letter-spacing:2px}
+  #reset{position:fixed;right:16px;bottom:16px;padding:11px 15px;border:0;border-radius:10px;background:#20252b;color:white;font-weight:800}
+  #touch{position:fixed;bottom:16px;left:16px;display:none;gap:9px}
+  #touch button{width:56px;height:56px;border:1px solid #ffffff66;border-radius:14px;background:#17212bcc;color:white;font-size:20px;font-weight:bold}
+  @media(max-width:800px){#touch{display:flex}#hint{max-width:220px}}
+</style>
+</head>
+<body>
+<div id="hud"><div id="speed">0 km/h</div><div id="hint">W / ↑ accelerate · S / ↓ brake<br>A D / ← → steer · SPACE jump · R reset</div></div>
+<div id="title">DIRT BIKE MX</div>
+<button id="reset">RESET BIKE</button>
+<div id="touch">
+ <button data-key="ArrowLeft">◀</button><button data-key="ArrowUp">▲</button>
+ <button data-key="ArrowDown">▼</button><button data-key="ArrowRight">▶</button>
+ <button data-key=" ">⤒</button>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+(() => {
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fc5dc);
+scene.fog = new THREE.Fog(0x9fc5dc, 65, 220);
+const camera = new THREE.PerspectiveCamera(65, innerWidth/innerHeight, .1, 500);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xd9edff,0x66513b,2.0));
+const sun = new THREE.DirectionalLight(0xffedcf,2.2); sun.position.set(-35,60,25); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); scene.add(sun);
+const mat=(color,roughness=.9)=>new THREE.MeshStandardMaterial({color,roughness});
+const dirt=mat(0x806044), grass=mat(0x496b37), dark=mat(0x171b20), black=mat(0x101114), metal=mat(0x9ba5a8,.35), red=mat(0xd52d20,.55), white=mat(0xe8e8e2,.6), green=mat(0x5b803d);
+function rand(a,b){return a+Math.random()*(b-a)}
+function terrainHeight(x,z){return Math.sin(x*.11)*.8+Math.cos(z*.09)*.65+Math.sin((x+z)*.055)*1.2+Math.sin(x*.31+z*.17)*.17}
+const groundGeo=new THREE.PlaneGeometry(260,260,180,180); groundGeo.rotateX(-Math.PI/2);
+const pos=groundGeo.attributes.position, colors=[];
+for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getZ(i),y=terrainHeight(x,z);pos.setY(i,y);
+ const n=Math.sin(x*.22+z*.13)*.5+.5; const c=new THREE.Color().setHSL(.085+n*.035,.28,.25+n*.055);colors.push(c.r,c.g,c.b);}
+groundGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));groundGeo.computeVertexNormals();
+const ground=new THREE.Mesh(groundGeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}));ground.receiveShadow=true;scene.add(ground);
+// A looping dirt track with packed surface, side berms and rut lines
+const trackPts=[];
+for(let i=0;i<=240;i++){const a=i/240*Math.PI*2;trackPts.push(new THREE.Vector3(Math.cos(a)*34,0,Math.sin(a)*25));}
+function makeRibbon(offset,width,height,color){
+ const verts=[],inds=[]; for(let i=0;i<trackPts.length;i++){const p=trackPts[i],t=trackPts[Math.min(i+1,trackPts.length-1)].clone().sub(trackPts[Math.max(0,i-1)]).normalize(),side=new THREE.Vector3(-t.z,0,t.x);
+ for(const s of [-1,1]){const x=p.x+side.x*(offset+s*width/2),z=p.z+side.z*(offset+s*width/2);verts.push(x,terrainHeight(x,z)+height,z);}}
+ for(let i=0;i<trackPts.length-1;i++){let k=i*2;inds.push(k,k+1,k+2,k+1,k+3,k+2);}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));g.setIndex(inds);g.computeVertexNormals();const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color,roughness:1,side:THREE.DoubleSide}));m.receiveShadow=true;scene.add(m);
+}
+makeRibbon(0,8,.11,0x79583d);makeRibbon(-5.0,1.2,.12,0x60452f);makeRibbon(5.0,1.2,.12,0x60452f);
+// Ruts and small stones around the track
+for(let i=0;i<850;i++){const a=rand(0,Math.PI*2),r=rand(28,42),x=Math.cos(a)*r,z=Math.sin(a)*r*.74;
+ const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(rand(.035,.13),0),mat(Math.random()<.5?0x62513f:0x9a856d));rock.position.set(x,terrainHeight(x,z)+.06,z);rock.rotation.set(rand(0,3),rand(0,3),rand(0,3));rock.castShadow=true;scene.add(rock);}
+for(let i=0;i<170;i++){const a=rand(0,Math.PI*2),r=rand(30,40),x=Math.cos(a)*r,z=Math.sin(a)*r*.74;
+ const tuft=new THREE.Mesh(new THREE.ConeGeometry(rand(.08,.2),rand(.2,.5),4),green);tuft.position.set(x,terrainHeight(x,z)+.18,z);tuft.rotation.z=rand(-.3,.3);scene.add(tuft);}
+// trees around the riding area
+for(let i=0;i<95;i++){const a=rand(0,Math.PI*2),r=rand(49,105),x=Math.cos(a)*r,z=Math.sin(a)*r*.8,y=terrainHeight(x,z);
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.18,.32,rand(3,5),7),mat(0x59402b));trunk.position.set(x,y+2,z);trunk.castShadow=true;scene.add(trunk);
+ for(let j=0;j<3;j++){const crown=new THREE.Mesh(new THREE.ConeGeometry(rand(1.6,2.6),rand(3,4.5),7),mat(j===0?0x284b2d:0x355b34));crown.position.set(x,y+3.3+j*.9,z);crown.castShadow=true;scene.add(crown);}}
+ // Bike group, facing local +Z
+const bike=new THREE.Group();scene.add(bike);
+function cylinderBetween(parent,a,b,r,material,r2=r){const d=new THREE.Vector3().subVectors(b,a);const m=new THREE.Mesh(new THREE.CylinderGeometry(r2,r,d.length(),10),material);m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());m.castShadow=true;parent.add(m);return m;}
+function sphere(parent,x,y,z,sx,sy,sz,material){const m=new THREE.Mesh(new THREE.SphereGeometry(1,14,10),material);m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.castShadow=true;parent.add(m);return m;}
+const wheelGeo=new THREE.TorusGeometry(.48,.12,12,24);
+const wheels=[];
+for(const z of [-1.02,1.08]){const w=new THREE.Mesh(wheelGeo,black);w.rotation.y=Math.PI/2;w.position.set(0,.55,z);w.castShadow=true;bike.add(w);wheels.push(w);
+ const hub=new THREE.Mesh(new THREE.CylinderGeometry(.12,.12,.28,16),metal);hub.rotation.z=Math.PI/2;hub.position.set(0,.55,z);bike.add(hub);
+ for(let k=0;k<10;k++){const a=k/10*Math.PI*2;const spoke=cylinderBetween(bike,new THREE.Vector3(0,.55,z),new THREE.Vector3(Math.cos(a)*.44,.55+Math.sin(a)*.44,z),.018,metal);}}
+cylinderBetween(bike,new THREE.Vector3(0,.6,-1.02),new THREE.Vector3(0,1.1,-.25),.07,metal);
+cylinderBetween(bike,new THREE.Vector3(0,.6,1.08),new THREE.Vector3(0,1.08,.05),.07,metal);
+cylinderBetween(bike,new THREE.Vector3(0,1.1,-.25),new THREE.Vector3(0,1.08,.05),.065,red);
+cylinderBetween(bike,new THREE.Vector3(0,1.08,.05),new THREE.Vector3(0,.72,.55),.07,metal);
+cylinderBetween(bike,new THREE.Vector3(0,.72,.55),new THREE.Vector3(0,.6,1.08),.06,metal);
+sphere(bike,0,1.15,-.12,.27,.13,.5,red);sphere(bike,0,1.31,.63,.34,.12,.42,white);
+sphere(bike,0,1.38,-.72,.24,.11,.35,red);
+cylinderBetween(bike,new THREE.Vector3(-.48,1.35,-.05),new THREE.Vector3(.48,1.35,-.05),.035,metal);
+for(const x of [-.42,.42]){cylinderBetween(bike,new THREE.Vector3(x,1.33,-.05),new THREE.Vector3(x,1.18,.05),.04,dark);}
+ // rider
+const rider=new THREE.Group();bike.add(rider);
+sphere(rider,0,1.9,-.05,.27,.34,.26,red);
+sphere(rider,0,2.3,.04,.23,.25,.23,white);
+sphere(rider,0,2.31,.2,.19,.11,.08,dark);
+cylinderBetween(rider,new THREE.Vector3(-.18,1.98,.02),new THREE.Vector3(-.43,1.38,.05),.095,red);
+cylinderBetween(rider,new THREE.Vector3(.18,1.98,.02),new THREE.Vector3(.43,1.38,.05),.095,red);
+for(const x of [-.15,.15]){cylinderBetween(rider,new THREE.Vector3(x,1.72,-.12),new THREE.Vector3(x*1.2,1.05,.38),.12,white);cylinderBetween(rider,new THREE.Vector3(x*1.2,1.05,.38),new THREE.Vector3(x*1.2,.68,.58),.1,dark);}
+let speed=0,heading=0,steer=0,air=0,vy=0,grounded=true,dist=0;const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key===' ')e.preventDefault();if(e.key.toLowerCase()==='r')reset();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+document.querySelectorAll('#touch button').forEach(b=>{const k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k.toLowerCase()]=true;});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k.toLowerCase()]=false));});
+function reset(){speed=0;heading=0;air=0;vy=0;bike.position.set(0,terrainHeight(0,0),0);bike.rotation.set(0,0,0);}
+document.getElementById('reset').onclick=reset;reset();
+const dustMat=new THREE.MeshBasicMaterial({color:0xc8a27c,transparent:true,opacity:.18,depthWrite:false});const dust=[];
+function addDust(){const m=new THREE.Mesh(new THREE.SphereGeometry(.09,7,6),dustMat.clone());m.position.set(bike.position.x+Math.sin(heading)*.9,bike.position.y+.35,bike.position.z-Math.cos(heading)*.9);scene.add(m);dust.push({m,life:.34,vx:rand(-.35,.35),vy:rand(.1,.35),vz:rand(-.35,.35)});}
+const clock=new THREE.Clock();
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.035);
+ const forward=keys['w']||keys['arrowup'],back=keys['s']||keys['arrowdown'],left=keys['a']||keys['arrowleft'],right=keys['d']||keys['arrowright'];
+ if(forward)speed+=18*dt;else speed-=2.5*dt;if(back)speed-=25*dt;speed=THREE.MathUtils.clamp(speed,-7,34);
+ const target=(left?1:0)-(right?1:0);steer=THREE.MathUtils.damp(steer,target,7,dt);heading+=steer*speed*.018*dt;
+ if(keys[' ']&&grounded&&speed>5){vy=7.5;grounded=false;}
+ bike.position.x+=Math.sin(heading)*speed*dt;bike.position.z+=Math.cos(heading)*speed*dt;dist+=Math.abs(speed)*dt;
+ const gy=terrainHeight(bike.position.x,bike.position.z);if(!grounded){vy-=17*dt;air+=dt;bike.position.y+=vy*dt;if(bike.position.y<=gy){bike.position.y=gy;vy=0;grounded=true;air=0;}}
+ else bike.position.y=gy;
+ const bounce=grounded?Math.sin(performance.now()*.012)*Math.min(.035,Math.abs(speed)*.0015):0;
+ bike.position.y+=bounce;bike.rotation.y=heading;bike.rotation.z=-steer*.12;bike.rotation.x=grounded?Math.sin(performance.now()*.01)*.018:THREE.MathUtils.clamp(vy*.025,-.2,.2);
+ wheels.forEach(w=>w.rotation.x-=speed*dt*1.8);
+ if(grounded&&speed>7&&Math.random()<.28)addDust();
+ for(let i=dust.length-1;i>=0;i--){const p=dust[i];p.life-=dt;p.m.position.x+=p.vx*dt;p.m.position.y+=p.vy*dt;p.m.position.z+=p.vz*dt;p.m.scale.multiplyScalar(1+dt*.65);p.m.material.opacity=Math.max(0,.18*(p.life/.34));if(p.life<=0){scene.remove(p.m);p.m.material.dispose();dust.splice(i,1);}}
+ const camTarget=new THREE.Vector3(bike.position.x-Math.sin(heading)*7,bike.position.y+3.7,bike.position.z-Math.cos(heading)*7);
+ camera.position.lerp(camTarget,1-Math.exp(-4*dt));camera.lookAt(bike.position.x,bike.position.y+1.15,bike.position.z+Math.cos(heading)*2);
+ document.getElementById('speed').textContent=Math.round(Math.abs(speed)*3.6)+' km/h';
+ renderer.render(scene,camera);
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+})();
+</script>
+</body>
+</html>
